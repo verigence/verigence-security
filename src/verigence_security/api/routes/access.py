@@ -208,6 +208,7 @@ def credential_login(
             platform=device.platform if device else None,
             app_version=device.appVersion if device else None,
             source_ip=ip,
+            device=device,
         )
 
     try:

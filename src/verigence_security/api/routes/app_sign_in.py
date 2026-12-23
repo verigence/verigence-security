@@ -218,6 +218,7 @@ def app_sign_in_token(
         platform=device.platform if device else None,
         app_version=device.appVersion if device else None,
         source_ip=ip,
+        device=device,
     )
     ttl = settings.platform_admin_token_ttl_minutes
     if ttl is None:

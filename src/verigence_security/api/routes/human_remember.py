@@ -26,6 +26,7 @@ from verigence_security.repositories.security_repository import SecurityReposito
 from verigence_security.services.access_blocks import require_not_blocked
 from verigence_security.services.app_version_policy import require_project_app, require_supported_app
 from verigence_security.services.location_check import location_fix, require_registered_location
+from verigence_security.services.login_activity import record_open
 from verigence_security.services.token_service import HumanTokenClaims, TokenService
 from verigence_security.services.usage_watch import record_address
 from verigence_security.services.v2_human_actor import HumanActorAuthenticationService
@@ -360,6 +361,7 @@ def _resume_human_session(
         mobile_credential = rotated
 
     record_address(settings, user_id=user_id, source_ip=ip)
+    record_open(settings, user_id=user_id, device=body.device)
     return {
         "accessToken": access_token,
         "expiresAtUtc": access_expires_at,

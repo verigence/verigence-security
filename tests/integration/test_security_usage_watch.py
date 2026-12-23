@@ -109,7 +109,7 @@ def test_off_by_default_then_on_for_one_person_only(session: Session) -> None:
     assert set(by_ip) == {"10.0.0.1", "10.0.0.2"}  # a failed attempt is not the person's address
     assert by_ip["10.0.0.1"]["signIns"] == 1 and by_ip["10.0.0.1"]["otherPeople"] == 1
     assert by_ip["10.0.0.2"]["signIns"] == 0 and by_ip["10.0.0.2"]["daysSeen"] == 1
-    assert len(got["signIns"]) == 2
+    assert len(got["signIns"]) == 2 and got["opens"] == []
     yesterday = TODAY - timedelta(days=1)
     assert service.report(user_id=watched, start=yesterday, end=yesterday)["addresses"] == []
 
