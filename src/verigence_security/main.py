@@ -34,6 +34,7 @@ from verigence_security.api.routes import (
     service_users,
     system_shutdown,
     tenant_activation_compensation,
+    usage_watch,
     v2_admin_roles,
     v2_groups,
     v2_rbac,
@@ -143,6 +144,7 @@ app.include_router(announcements.router)
 app.include_router(app_version.router)
 app.include_router(client_diagnostics.router)
 app.include_router(login_activity.router)
+app.include_router(usage_watch.router)
 app.include_router(platform_admin.router)
 app.include_router(security_housekeeping.router)
 app.include_router(tenant_activation_compensation.router)

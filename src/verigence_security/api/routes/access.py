@@ -46,6 +46,7 @@ from verigence_security.services.geo import GeoSample
 from verigence_security.services.login_activity import record_login_attempt
 from verigence_security.services.permissions import effective_user_permissions
 from verigence_security.services.token_service import HumanTokenClaims, TokenService
+from verigence_security.services.usage_watch import record_address
 from verigence_security.services.v2_human_actor import HumanActorAuthenticationService
 
 logger = logging.getLogger(__name__)
@@ -282,6 +283,7 @@ def refresh_human_access_token(
     settings: Settings = Depends(get_settings),
     repo: SecurityRepository = Depends(repository),
     tokens: TokenService = Depends(token_service),
+    ip: str = Depends(source_ip),
 ) -> dict[str, object]:
     """Renew a still-valid global human token after re-checking current USER/admin state."""
 
@@ -328,6 +330,7 @@ def refresh_human_access_token(
             token_expires_at=expires_at,
             now=datetime.now(UTC),
         )
+    record_address(settings, user_id=actor.user_id, source_ip=ip)
     return {
         "accessToken": token,
         "expiresAtUtc": expires_at,
