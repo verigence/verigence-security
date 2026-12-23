@@ -29,7 +29,8 @@ def test_the_reading_is_judged_with_its_own_error() -> None:
 
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    w = SimpleNamespace(on=True, places=[OFFICE], kept=[])
+    w = SimpleNamespace(on=True, places=[OFFICE], kept=[], first=[])
+    monkeypatch.setattr(location_check, "_register_first", lambda _s, **k: w.first.append(k["fix"]))
     monkeypatch.setattr(location_check, "_is_on", lambda _s, _u: "since" if w.on else None)
     monkeypatch.setattr(location_check, "_places", lambda _s, _u: w.places)
     monkeypatch.setattr(location_check, "_record", lambda _s, **k: w.kept.append(k["result"]))
@@ -62,8 +63,11 @@ def test_a_checked_person_is_asked_then_let_in_or_refused(world: SimpleNamespace
     assert world.kept == ["ALLOWED", "ELSEWHERE", "NO_LOCATION"]
 
 
-def test_until_a_location_is_registered_it_only_records(world: SimpleNamespace) -> None:
+def test_the_first_clear_reading_is_registered_and_nobody_is_refused_before_it(world: SimpleNamespace) -> None:
     world.places = []
-    assert _check(fix=FAR) is None
     assert _check(fix=None) is None
-    assert world.kept == ["RECORDED", "NO_LOCATION"]
+    assert _check(fix=Fix(28.6139, 77.2090, 3000)) is None  # too vague to be a reference
+    assert world.first == []
+    assert _check(fix=FAR) is None
+    assert world.first == [FAR]
+    assert world.kept == ["NO_LOCATION", "RECORDED", "ALLOWED"]

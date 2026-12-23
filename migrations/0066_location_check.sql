@@ -5,7 +5,7 @@
 -- default, with no "everyone" setting.
 --   * location_check_people: one row per period it was on for a person; disabled_at_utc NULL = on now.
 --   * registered_locations: where the person may sign in from (centre and radius); removed_at_utc NULL = in use.
---     Until the first one is registered nothing is refused: where the person signs in is only recorded.
+--     The first clear reading after the check is switched on is registered by itself; until then nothing is refused.
 --   * location_check_attempts: each check and its result, so SuperAdmin can register a place from it.
 -- Additive and idempotent.
 

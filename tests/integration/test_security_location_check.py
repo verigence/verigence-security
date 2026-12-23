@@ -98,10 +98,13 @@ def test_the_whole_way_round(session: Session) -> None:
 
     service.set_person(enabled=True, **who)
     service.set_person(enabled=True, **who)
-    assert enter(person, uuid4(), FAR) is None  # no location registered yet: recorded, not refused
+    assert enter(person, uuid4(), Fix(28.6139, 77.2090, 3000)) is None  # too vague to be the reference
+    assert service.view(person)["locations"] == []
     assert renew(person, open_before) is None
-
-    service.add_location(label="Office", latitude=30.7046, longitude=76.7179, radius_m=500, **who)
+    first = uuid4()
+    assert enter(person, first) is None  # the first clear reading is registered by itself
+    assert len(service.view(person)["locations"]) == 1
+    assert renew(person, first) is None
     assert renew(person, open_before) == "LOCATION_REQUIRED"  # a session that never passed is asked again
     sid = uuid4()
     assert enter(person, sid) is None
@@ -112,7 +115,7 @@ def test_the_whole_way_round(session: Session) -> None:
     assert enter(other, uuid4(), FAR) is None and renew(other, uuid4()) is None
 
     seen = service.view(person)
-    assert [a["result"] for a in seen["attempts"]] == ["ELSEWHERE", "ALLOWED", "RECORDED"]
+    assert [a["result"] for a in seen["attempts"]] == ["ELSEWHERE", "ALLOWED", "ALLOWED", "RECORDED"]
     assert service.view(other)["attempts"] == []
 
     service.add_location(label="Home", latitude=28.6139, longitude=77.2090, radius_m=500, **who)

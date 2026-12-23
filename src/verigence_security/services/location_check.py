@@ -30,6 +30,8 @@ MAX_ACCURACY_M = 1000.0
 # How long one passed check covers the renewals of the same open session.
 PASS_HOURS = 12
 MAX_LOCATIONS = 10
+DEFAULT_RADIUS_M = 500
+FIRST_LABEL = "First sign-in (captured)"
 MESSAGE_ELSEWHERE = "You are not logging in from your registered location."
 MESSAGE_UNCLEAR = (
     "Your location could not be confirmed. Turn on location and Wi-Fi on this device, then try again."
@@ -141,6 +143,41 @@ def _record(
         logger.warning("location_check_not_recorded")
 
 
+def _register_first(settings: Settings, *, user_id: str, fix: Fix) -> None:
+    """Keeps this place as the person's registered location, in the name of the SuperAdmin who switched the check
+    on. The row of the check is locked, so two sign-ins at once register one place."""
+    try:
+        factory = build_session_factory(settings)
+        if factory is None:
+            return
+        session = factory()
+        try:
+            now = datetime.now(UTC)
+            row = session.execute(
+                text(
+                    "SELECT enabled_by_user_id::text FROM security.location_check_people"
+                    " WHERE user_id=CAST(:u AS uuid) AND disabled_at_utc IS NULL FOR UPDATE"
+                ),
+                {"u": user_id},
+            ).first()
+            if row is None or _places(session, user_id):
+                return
+            session.execute(
+                text(
+                    "INSERT INTO security.registered_locations"
+                    " (user_id,label,latitude,longitude,radius_m,added_by_user_id,added_at_utc)"
+                    " VALUES (CAST(:u AS uuid),:l,:lat,:lon,:r,CAST(:a AS uuid),:now)"
+                ),
+                {"u": user_id, "l": FIRST_LABEL, "lat": fix.latitude, "lon": fix.longitude, "r": DEFAULT_RADIUS_M,
+                 "a": row[0], "now": now},
+            )
+            session.commit()
+        finally:
+            session.close()
+    except Exception:  # noqa: BLE001 - the next sign-in registers it instead
+        logger.warning("first_location_not_registered")
+
+
 def require_registered_location(
     session: Any, settings: Settings, *, user_id: str, is_super_admin: bool, session_id: UUID,
     asked: bool, fix: Fix | None, source_ip: str | None,
@@ -153,9 +190,14 @@ def require_registered_location(
     if fix is None and not asked:
         raise security_error("LOCATION_REQUIRED", MESSAGE_NEEDED)
     if not places:
-        # No registered location yet: only note where the person is.
-        _record(settings, user_id=user_id, session_id=session_id, result="RECORDED" if fix else "NO_LOCATION",
-                fix=fix, distance=None, source_ip=source_ip)
+        # The first clear reading after the check is switched on becomes the registered location (product owner,
+        # 23 Dec 2026). One too vague to be a reference, or none, is only noted and the person goes through.
+        clear = fix is not None and fix.accuracy_m <= MAX_ACCURACY_M
+        if fix is not None and clear:
+            _register_first(settings, user_id=user_id, fix=fix)
+        _record(settings, user_id=user_id, session_id=session_id,
+                result="NO_LOCATION" if fix is None else "ALLOWED" if clear else "RECORDED",
+                fix=fix, distance=0.0 if clear else None, source_ip=source_ip)
         return
     if fix is None:
         _record(settings, user_id=user_id, session_id=session_id, result="NO_LOCATION", fix=None, distance=None,
