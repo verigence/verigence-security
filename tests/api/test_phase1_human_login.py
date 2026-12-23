@@ -76,7 +76,8 @@ def test_phase1_login_openapi_adds_optional_device_without_reintroducing_tenant_
     component_name = request_schema["$ref"].rsplit("/", 1)[-1]
     component = schema["components"]["schemas"][component_name]
 
-    assert set(component["properties"]) == {"identifier", "password", "device"}
+    # location / locationAsked: the per-person registered-location check (product owner, 23 Dec 2026), optional.
+    assert set(component["properties"]) == {"identifier", "password", "device", "location", "locationAsked"}
     assert set(component["required"]) == {"identifier", "password"}
 
 

@@ -74,7 +74,9 @@ class UsageWatchService:
                 SELECT u.user_id::text AS user_id, u.display_name, u.primary_email,
                        w.enabled_at_utc, b.display_name AS enabled_by,
                        ARRAY(SELECT DISTINCT r.role_key::text FROM security.user_tenant_operating_roles r
-                             WHERE r.user_id=u.user_id AND r.status='ACTIVE' ORDER BY 1) AS roles
+                             WHERE r.user_id=u.user_id AND r.status='ACTIVE' ORDER BY 1) AS roles,
+                       EXISTS(SELECT 1 FROM security.location_check_people c
+                              WHERE c.user_id=u.user_id AND c.disabled_at_utc IS NULL) AS location_check
                 FROM security.users u
                 LEFT JOIN security.usage_watch w ON w.user_id=u.user_id AND w.disabled_at_utc IS NULL
                 LEFT JOIN security.users b ON b.user_id=w.enabled_by_user_id
@@ -92,6 +94,7 @@ class UsageWatchService:
                 "enabled": r["enabled_at_utc"] is not None,
                 "enabledAt": _iso(r["enabled_at_utc"]),
                 "enabledBy": r["enabled_by"],
+                "locationCheck": bool(r["location_check"]),
             }
             for r in rows
         ]

@@ -24,6 +24,7 @@ from verigence_security.api.routes import (
     human_remember,
     jwks,
     legacy_onboarding_compat,
+    location_check,
     login_activity,
     night_control,
     password_recovery,
@@ -145,6 +146,7 @@ app.include_router(app_version.router)
 app.include_router(client_diagnostics.router)
 app.include_router(login_activity.router)
 app.include_router(usage_watch.router)
+app.include_router(location_check.router)
 app.include_router(platform_admin.router)
 app.include_router(security_housekeeping.router)
 app.include_router(tenant_activation_compensation.router)

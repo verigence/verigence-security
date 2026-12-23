@@ -43,6 +43,11 @@ from verigence_security.services.app_version_policy import (
 )
 from verigence_security.services.clerk_credentials import ClerkCredentialService
 from verigence_security.services.geo import GeoSample
+from verigence_security.services.location_check import (
+    location_fix,
+    require_checked_session,
+    require_registered_location,
+)
 from verigence_security.services.login_activity import record_login_attempt
 from verigence_security.services.permissions import effective_user_permissions
 from verigence_security.services.token_service import HumanTokenClaims, TokenService
@@ -239,8 +244,21 @@ def credential_login(
             browser_name=device.browserName if device else None,
             app_version=device.appVersion if device else None,
         )
+        session_id = uuid4()
+        require_registered_location(
+            repo.s,
+            settings,
+            user_id=actor.user_id,
+            is_super_admin=actor.is_super_admin,
+            session_id=session_id,
+            asked=body.locationAsked,
+            fix=location_fix(body.location),
+            source_ip=ip,
+        )
     except SecurityError as exc:
-        record("FAILED", actor.user_id, exc.code)
+        # LOCATION_REQUIRED only makes the app ask for the location and sign in again: not a failed attempt.
+        if exc.code != "LOCATION_REQUIRED":
+            record("FAILED", actor.user_id, exc.code)
         raise
     record("SUCCESS", actor.user_id, None)
 
@@ -251,7 +269,6 @@ def credential_login(
     # Device context is already available locally to current Web/Mobile. Older clients remain
     # compatible by receiving an ephemeral observation device id until they upgrade.
     device_id = body.device.deviceId if body.device is not None else uuid4()
-    session_id = uuid4()
     token = tokens.issue_human_token(
         HumanTokenClaims(
             user_id=actor.user_id,
@@ -309,6 +326,9 @@ def refresh_human_access_token(
         raise security_error("SESSION_SUPERSEDED")
     if status in {"ENDED", "REVOKED"}:
         raise security_error("SESSION_REVOKED")
+    require_checked_session(
+        repo.s, user_id=actor.user_id, is_super_admin=actor.is_super_admin, session_id=session_id
+    )
 
     ttl = settings.platform_admin_token_ttl_minutes
     if ttl is None:

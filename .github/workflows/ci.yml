@@ -309,6 +309,8 @@ jobs:
             exit 1
           }
 
+          # DISABLED is accepted too (product owner, 23 Dec 2026): an administrator switched the TestUser off on
+          # 30 Nov 2026. It must still be one known USER and, by the next check, never a SuperAdmin.
           canonical_test_user_count="$(psql "$SECURITY_MIGRATION_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atc "
             SELECT count(*)
             FROM security.external_identities ei
@@ -318,12 +320,12 @@ jobs:
               AND ei.provider_subject='user_3I7HFuZZiFC9K2muiweXFRoeoud'
               AND ei.status='ACTIVE'
               AND lower(u.primary_email)='gigsinopensource@gmail.com'
-              AND u.status='ACTIVE'
+              AND u.status IN ('ACTIVE','DISABLED')
               AND sp.actor_type='USER'
               AND sp.status='ACTIVE';
           ")"
           [ "$canonical_test_user_count" = "1" ] || {
-            echo "::error::Canonical DEV TestUser identity chain is not exactly one ACTIVE USER."
+            echo "::error::Canonical DEV TestUser identity chain is not exactly one ACTIVE or DISABLED USER."
             exit 1
           }
 
