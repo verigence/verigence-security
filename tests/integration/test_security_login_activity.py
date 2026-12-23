@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from verigence_security.api.schemas import HumanDeviceContext
 from verigence_security.services import login_activity
 from verigence_security.services.login_activity import LoginActivityService
 
@@ -133,15 +134,29 @@ def test_a_reopening_counts_and_names_the_version_in_use(session: Session, monke
         lambda _settings: lambda: Session(bind=bind, join_transaction_mode="create_savepoint"),
     )
     settings: Any = object()
-    phone = str(uuid4())
+    phone = HumanDeviceContext(deviceId=uuid4(), deviceType="MOBILE", platform="ANDROID", osVersion="14",
+                               deviceModel="SM-A155F", browserName="Capacitor WebView", appVersion="1.10")
     for _ in range(2):
-        login_activity.record_open(settings, user_id=person, device_id=phone, device_type="MOBILE",
-                                   platform="ANDROID", app_version="1.10")
-    login_activity.record_open(settings, user_id=person, device_id=str(uuid4()), device_type="WEB",
-                               platform="WINDOWS", app_version=None)
+        login_activity.record_open(settings, user_id=person, device=phone)
+    office = HumanDeviceContext(deviceId=uuid4(), deviceType="WEB", platform="WINDOWS", osVersion="11",
+                                browserName="Chrome", browserVersion="140.0.1")
+    login_activity.record_open(settings, user_id=person, device=office)
+    login_activity.record_login_attempt(settings, identifier=email, user_id=person, outcome="SUCCESS", reason=None,
+                                        device_type="WEB", platform="WINDOWS", app_version=None, source_ip="1.2.3.4",
+                                        device=office)
     after = _row(LoginActivityService(session).report(), person)
-    assert (after["loginsOk"], after["opens"], after["appOpens"], after["appVersion"]) == (2, 3, 2, "1.10")
-    assert after["lastSeenAt"] > after["lastLoginAt"] == before["lastLoginAt"]
+    assert (after["loginsOk"], after["opens"], after["appOpens"], after["appVersion"]) == (3, 3, 2, "1.10")
+    assert after["lastSeenAt"] > before["lastLoginAt"]
+    # The last logins, newest first, with the device behind each; never the address.
+    # (The sign-in carries the test transaction's start as its time, so only the set is compared.)
+    assert {(r["how"], r["platform"], r["osVersion"], r["deviceModel"], r["browser"])
+            for r in after["recentLogins"][:3]} == {
+        ("SIGN_IN", "WINDOWS", "11", None, "Chrome 140"), ("REOPENED", "WINDOWS", "11", None, "Chrome 140"),
+        ("REOPENED", "ANDROID", "14", "SM-A155F", None)}
+    assert len(after["recentLogins"]) == 5 and "ip" not in after["recentLogins"][0]
+    for _ in range(3):
+        _attempt(session, email, "SUCCESS", user=person, device="WEB", platform="WINDOWS")
+    assert len(_row(LoginActivityService(session).report(), person)["recentLogins"]) == 5
     assert after["lastAppSeenAt"] <= after["lastSeenAt"]
     # A person never on the app has no app time, whatever they do on the web.
     web, web_email = _user(session, "webperson")

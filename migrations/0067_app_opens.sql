@@ -14,10 +14,21 @@ CREATE TABLE IF NOT EXISTS security.app_opens (
   device_type text CHECK (device_type IS NULL OR length(device_type) <= 12),
   platform text CHECK (platform IS NULL OR length(platform) <= 20),
   app_version text CHECK (app_version IS NULL OR length(app_version) <= 30),
+  os_version text CHECK (os_version IS NULL OR length(os_version) <= 60),
+  device_model text CHECK (device_model IS NULL OR length(device_model) <= 100),
+  browser text CHECK (browser IS NULL OR length(browser) <= 60),
   times_opened integer NOT NULL DEFAULT 1,
   first_opened_at_utc timestamptz NOT NULL,
   last_opened_at_utc timestamptz NOT NULL,
   PRIMARY KEY (user_id, open_date, device_id)
 );
+
+-- The device behind each sign-in: which Windows / Android / iOS, which phone, which browser.
+ALTER TABLE security.login_attempts ADD COLUMN IF NOT EXISTS os_version text
+  CHECK (os_version IS NULL OR length(os_version) <= 60);
+ALTER TABLE security.login_attempts ADD COLUMN IF NOT EXISTS device_model text
+  CHECK (device_model IS NULL OR length(device_model) <= 100);
+ALTER TABLE security.login_attempts ADD COLUMN IF NOT EXISTS browser text
+  CHECK (browser IS NULL OR length(browser) <= 60);
 
 COMMIT;

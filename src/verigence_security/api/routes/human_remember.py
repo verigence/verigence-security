@@ -361,14 +361,7 @@ def _resume_human_session(
         mobile_credential = rotated
 
     record_address(settings, user_id=user_id, source_ip=ip)
-    record_open(
-        settings,
-        user_id=user_id,
-        device_id=str(device_id),
-        device_type=body.device.deviceType,
-        platform=body.device.platform,
-        app_version=body.device.appVersion,
-    )
+    record_open(settings, user_id=user_id, device=body.device)
     return {
         "accessToken": access_token,
         "expiresAtUtc": access_expires_at,
