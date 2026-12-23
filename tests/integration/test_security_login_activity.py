@@ -61,8 +61,10 @@ def _user(db: Session, name: str) -> tuple[str, str]:
 def _attempt(db: Session, email: str, outcome: str, *, user: str | None = None, reason: str | None = None,
              device: str | None = None, platform: str | None = None, version: str | None = None) -> None:
     db.execute(
-        text("INSERT INTO security.login_attempts (identifier,user_id,outcome,reason,device_type,platform,app_version)"
-             " VALUES (:e,CAST(:u AS uuid),:o,:r,:d,:p,:v)"),
+        text("INSERT INTO security.login_attempts"
+             " (identifier,user_id,outcome,reason,device_type,platform,app_version,attempted_at_utc)"
+             # The real clock: one test transaction has one CURRENT_TIMESTAMP, which would leave no last attempt.
+             " VALUES (:e,CAST(:u AS uuid),:o,:r,:d,:p,:v,clock_timestamp())"),
         {"e": email, "u": user, "o": outcome, "r": reason, "d": device, "p": platform, "v": version},
     )
 
