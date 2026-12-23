@@ -1,0 +1,30 @@
+name: Diagnostic - TestUser state (live, read only)
+# Why the deploy gate says the TestUser is not one ACTIVE user (23 Dec 2026). Runs only on this branch;
+# one READ ONLY transaction; prints statuses, dates and operation names only.
+on:
+  push:
+    branches: [diag/testuser-state]
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      DB: ${{ secrets.MIGRATION_DATABASE_URL }}
+    steps:
+      - run: |
+          set -euo pipefail
+          url="${DB/postgresql+psycopg:/postgresql:}"; url="${url/postgresql+asyncpg:/postgresql:}"
+          psql "$url" -X -v ON_ERROR_STOP=1 -At <<'SQL'
+          BEGIN READ ONLY;
+          SELECT 'identity='||ei.status, 'user='||u.status, 'principal='||sp.status, 'updated='||u.updated_at_utc
+          FROM security.external_identities ei LEFT JOIN security.users u ON u.user_id=ei.user_id
+          LEFT JOIN security.security_principals sp ON sp.principal_id=u.user_id
+          WHERE ei.provider_subject='user_3I7HFuZZiFC9K2muiweXFRoeoud';
+          SELECT 'change', r.operation_key, r.outcome, r.occurred_at_utc FROM security.admin_change_records r
+          WHERE r.resource_id=(SELECT user_id::text FROM security.external_identities WHERE provider_subject='user_3I7HFuZZiFC9K2muiweXFRoeoud' LIMIT 1)
+          ORDER BY r.occurred_at_utc DESC LIMIT 8;
+          SELECT 'usage_watch_open', count(*) FROM security.usage_watch WHERE disabled_at_utc IS NULL;
+          ROLLBACK;
+          SQL
