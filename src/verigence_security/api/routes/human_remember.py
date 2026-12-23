@@ -25,6 +25,7 @@ from verigence_security.repositories.human_remember_repository import HumanRemem
 from verigence_security.repositories.security_repository import SecurityRepository
 from verigence_security.services.access_blocks import require_not_blocked
 from verigence_security.services.app_version_policy import require_project_app, require_supported_app
+from verigence_security.services.location_check import location_fix, require_registered_location
 from verigence_security.services.token_service import HumanTokenClaims, TokenService
 from verigence_security.services.usage_watch import record_address
 from verigence_security.services.v2_human_actor import HumanActorAuthenticationService
@@ -316,6 +317,18 @@ def _resume_human_session(
     except Exception:
         remember.revoke_session(session_id=str(session_id), now=now)
         raise
+    # After the credential itself was judged, and before it is rotated: a refusal here keeps it, so the person can
+    # reopen Verigence from their registered location.
+    require_registered_location(
+        repo.s,
+        settings,
+        user_id=user_id,
+        is_super_admin=actor.is_super_admin,
+        session_id=session_id,
+        asked=body.locationAsked,
+        fix=location_fix(body.location),
+        source_ip=ip,
+    )
 
     ttl = settings.platform_admin_token_ttl_minutes
     if ttl is None:

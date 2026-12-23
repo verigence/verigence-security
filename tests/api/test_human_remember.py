@@ -156,7 +156,8 @@ def test_normal_login_contract_does_not_gain_remember_fields() -> None:
     request_schema = operation["requestBody"]["content"]["application/json"]["schema"]
     component_name = request_schema["$ref"].rsplit("/", 1)[-1]
     component = schema["components"]["schemas"][component_name]
-    assert set(component["properties"]) == {"identifier", "password", "device"}
+    # location / locationAsked: the per-person registered-location check (product owner, 23 Dec 2026), optional.
+    assert set(component["properties"]) == {"identifier", "password", "device", "location", "locationAsked"}
 
 
 def test_web_remember_uses_httponly_secure_cookie_and_never_exposes_secret() -> None:

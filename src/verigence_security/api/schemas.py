@@ -47,6 +47,14 @@ class HumanDeviceContext(BaseModel):
     appVersion: str | None = Field(default=None, max_length=120)
 
 
+class HumanLocation(BaseModel):
+    """Where the device says it is. Asked for only from people the registered-location check is on for."""
+
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    accuracyM: float = Field(ge=0, le=10_000_000)
+
+
 class HumanLoginRequest(BaseModel):
     """Canonical global human login request.
 
@@ -58,6 +66,9 @@ class HumanLoginRequest(BaseModel):
     identifier: str = Field(min_length=1, max_length=320)
     password: SecretStr
     device: HumanDeviceContext | None = None
+    # Sent only after Security answered LOCATION_REQUIRED. locationAsked without a location: the device gave none.
+    location: HumanLocation | None = None
+    locationAsked: bool = False
 
 
 class HumanLoginResponse(BaseModel):
@@ -86,6 +97,8 @@ class HumanResumeRequest(BaseModel):
     # MOBILE supplies the Keystore-protected credential in the request body. WEB deliberately
     # leaves this null and relies on the HttpOnly cookie so browser JavaScript never sees it.
     rememberToken: str | None = Field(default=None, min_length=32, max_length=256)
+    location: HumanLocation | None = None
+    locationAsked: bool = False
 
 
 class HumanResumeResponse(HumanLoginResponse):

@@ -40,6 +40,7 @@ from verigence_security.repositories.human_observation_repository import HumanOb
 from verigence_security.repositories.security_repository import SecurityRepository
 from verigence_security.repositories.v2_authorization_repository import V2AuthorizationRepository
 from verigence_security.services.access_blocks import require_not_blocked
+from verigence_security.services.location_check import require_no_location_check
 from verigence_security.services.login_activity import record_login_attempt
 from verigence_security.services.token_service import HumanTokenClaims, TokenService
 from verigence_security.services.v2_human_actor import HumanActorAuthenticationService
@@ -318,6 +319,7 @@ def app_resume(
     actor = HumanActorAuthenticationService(repo.s).authenticate_user_id(str(kept["user_id"]))
     attach_trusted_user_id(actor.user_id)
     require_not_blocked(repo.s, user_id=actor.user_id, is_super_admin=actor.is_super_admin)
+    require_no_location_check(repo.s, user_id=actor.user_id, is_super_admin=actor.is_super_admin)
     ttl = settings.platform_admin_token_ttl_minutes
     if ttl is None:
         raise RuntimeError("Configured Security human access-token lifetime is unavailable")

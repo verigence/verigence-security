@@ -53,6 +53,11 @@ ERRORS: dict[str, tuple[int, str]] = {
     "SESSION_REVOKED": (401, "Access session is revoked"),
     "SESSION_SUPERSEDED": (401, "Access session has been superseded by a newer login"),
     "APP_UPDATE_REQUIRED": (426, "This version of the Verigence app is no longer supported"),
+    # The registered-location check (services/location_check.py). LOCATION_REQUIRED makes the app ask the device
+    # for its location and try once more.
+    "LOCATION_REQUIRED": (403, "Location is needed to sign in"),
+    "LOCATION_NOT_REGISTERED": (403, "You are not logging in from your registered location."),
+    "LOCATION_UNCLEAR": (403, "Your location could not be confirmed"),
     "ACCESS_BLOCKED": (403, "Verigence access is paused"),
     "PRINCIPAL_NOT_ACTIVE": (403, "Security principal is not active"),
     "PRINCIPAL_TENANT_SCOPE_REQUIRED": (403, "Principal Tenant scope is required"),
