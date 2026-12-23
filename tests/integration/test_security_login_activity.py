@@ -3,12 +3,14 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from verigence_security.services import login_activity
 from verigence_security.services.login_activity import LoginActivityService
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
@@ -112,3 +114,36 @@ def test_the_report_tells_each_person_apart(session: Session) -> None:
     assert failed["lastReason"] == "clerk_password_verification_rejected"
     assert _row(report, silent_user)["state"] == "NOT_TRIED"
     assert [u["identifier"] for u in report["unknown"]] == ["stranger@example.test"]
+
+
+def test_a_reopening_counts_and_names_the_version_in_use(session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    """2026-12-23: someone reopening the app every day showed one sign-in long ago and that day's version."""
+    person, email = _user(session, "daily")
+    _attempt(session, email, "SUCCESS", user=person, device="MOBILE", platform="ANDROID", version="1.4")
+    _attempt(session, email, "SUCCESS", user=person, device="WEB", platform="IOS")
+    session.execute(text("UPDATE security.login_attempts SET attempted_at_utc = now() - interval '20 days'"
+                         " WHERE user_id = CAST(:u AS uuid)"), {"u": person})
+    before = _row(LoginActivityService(session).report(), person)
+    assert (before["appVersion"], before["opens"], before["phoneWebLogins"]) == ("1.4", 0, 1)
+    assert before["lastSeenAt"] == before["lastLoginAt"]
+
+    bind = session.get_bind()
+    monkeypatch.setattr(
+        login_activity, "build_session_factory",
+        lambda _settings: lambda: Session(bind=bind, join_transaction_mode="create_savepoint"),
+    )
+    settings: Any = object()
+    phone = str(uuid4())
+    for _ in range(2):
+        login_activity.record_open(settings, user_id=person, device_id=phone, device_type="MOBILE",
+                                   platform="ANDROID", app_version="1.10")
+    login_activity.record_open(settings, user_id=person, device_id=str(uuid4()), device_type="WEB",
+                               platform="WINDOWS", app_version=None)
+    after = _row(LoginActivityService(session).report(), person)
+    assert (after["loginsOk"], after["opens"], after["appOpens"], after["appVersion"]) == (2, 3, 2, "1.10")
+    assert after["lastSeenAt"] > after["lastLoginAt"] == before["lastLoginAt"]
+    assert after["lastAppSeenAt"] <= after["lastSeenAt"]
+    # A person never on the app has no app time, whatever they do on the web.
+    web, web_email = _user(session, "webperson")
+    _attempt(session, web_email, "SUCCESS", user=web, device="WEB", platform="WINDOWS")
+    assert _row(LoginActivityService(session).report(), web)["lastAppSeenAt"] is None

@@ -202,6 +202,29 @@ class UsageWatchService:
                 p,
             ).mappings()
         ]
+        opens = [
+            {
+                "day": r["open_date"].isoformat(),
+                "deviceType": r["device_type"],
+                "platform": r["platform"],
+                "appVersion": r["app_version"],
+                "times": int(r["times_opened"]),
+                "firstAt": _iso(r["first_opened_at_utc"]),
+                "lastAt": _iso(r["last_opened_at_utc"]),
+            }
+            for r in self.session.execute(
+                text(
+                    """
+                    SELECT open_date,device_type,platform,app_version,times_opened,first_opened_at_utc,
+                           last_opened_at_utc
+                    FROM security.app_opens
+                    WHERE user_id=CAST(:u AS uuid) AND open_date BETWEEN :sd AND :ed
+                    ORDER BY last_opened_at_utc DESC LIMIT 1000
+                    """
+                ),
+                p,
+            ).mappings()
+        ]
         projects = [
             {"tenantId": r["tenant_id"], "name": r["name"], "role": r["role_key"]}
             for r in self.session.execute(
@@ -222,6 +245,7 @@ class UsageWatchService:
             "to": end.isoformat(),
             "addresses": addresses,
             "signIns": sign_ins,
+            "opens": opens,
             "projects": projects,
         }
 

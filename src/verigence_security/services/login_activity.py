@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -63,6 +64,39 @@ def record_login_attempt(
         logger.warning("login_attempt_not_recorded")
 
 
+def record_open(
+    settings: Settings, *, user_id: str, device_id: str, device_type: str | None, platform: str | None,
+    app_version: str | None,
+) -> None:
+    """Verigence reopened with "Keep me signed in" (no password, so no sign-in attempt). In its own transaction; it
+    never raises, so a failure here never affects staying signed in."""
+    try:
+        factory = build_session_factory(settings)
+        if factory is None:
+            return
+        now = datetime.now(UTC)
+        session = factory()
+        try:
+            session.execute(
+                text(
+                    "INSERT INTO security.app_opens (user_id,open_date,device_id,device_type,platform,app_version,"
+                    "first_opened_at_utc,last_opened_at_utc)"
+                    " VALUES (CAST(:u AS uuid),:day,CAST(:d AS uuid),:dt,:p,:v,:now,:now)"
+                    " ON CONFLICT (user_id,open_date,device_id) DO UPDATE SET"
+                    " times_opened=security.app_opens.times_opened+1,last_opened_at_utc=EXCLUDED.last_opened_at_utc,"
+                    " platform=COALESCE(EXCLUDED.platform,security.app_opens.platform),"
+                    " app_version=COALESCE(EXCLUDED.app_version,security.app_opens.app_version)"
+                ),
+                {"u": user_id, "day": now.astimezone(ZoneInfo("Asia/Kolkata")).date(), "d": device_id,
+                 "dt": device_type, "p": platform, "v": app_version and app_version[:30], "now": now},
+            )
+            session.commit()
+        finally:
+            session.close()
+    except Exception:  # noqa: BLE001 - recording must never block a signed-in person
+        logger.warning("app_open_not_recorded")
+
+
 class LoginActivityService:
     def __init__(self, session: Session) -> None:
         self.session = session
@@ -102,6 +136,9 @@ class LoginActivityService:
                     count(*) FILTER (WHERE outcome='FAILED') AS failed,
                     count(*) FILTER (WHERE outcome='SUCCESS' AND {_APP_LOGIN}) AS app_ok,
                     count(*) FILTER (WHERE outcome='SUCCESS' AND NOT ({_APP_LOGIN})) AS web_ok,
+                    -- A phone's browser. The web app named iPhones MACOS and Android phones LINUX until 23 Dec 2026.
+                    count(*) FILTER (WHERE outcome='SUCCESS' AND device_type='WEB' AND platform IN ('ANDROID','IOS'))
+                      AS phone_web_ok,
                     min(attempted_at_utc) FILTER (WHERE outcome='SUCCESS') AS first_ok,
                     max(attempted_at_utc) FILTER (WHERE outcome='SUCCESS') AS last_ok,
                     max(attempted_at_utc) AS last_at
@@ -111,10 +148,35 @@ class LoginActivityService:
                   SELECT DISTINCT ON (uid) uid, outcome, reason
                   FROM attempts WHERE uid IS NOT NULL ORDER BY uid, attempted_at_utc DESC
                 ),
+                opens AS (
+                  SELECT user_id AS uid, sum(times_opened) AS times,
+                         sum(times_opened) FILTER (WHERE device_type='MOBILE') AS app_times
+                  FROM security.app_opens GROUP BY user_id
+                ),
+                -- Every sign the person was there, whatever kept them signed in: a sign-in, a reopening, or the
+                -- 15-minute renewal of an open session (human_access_sessions).
+                signs AS (
+                  SELECT uid, attempted_at_utc AS at, COALESCE({_APP_LOGIN}, false) AS on_app, app_version
+                  FROM attempts WHERE uid IS NOT NULL AND outcome='SUCCESS'
+                  UNION ALL
+                  SELECT user_id, last_opened_at_utc, device_type='MOBILE' AND platform='ANDROID', app_version
+                  FROM security.app_opens
+                  UNION ALL
+                  SELECT s.user_id, s.last_seen_at_utc, s.device_type='MOBILE' AND d.platform='ANDROID', NULL
+                  FROM security.human_access_sessions s
+                  JOIN security.human_devices d ON d.user_id=s.user_id AND d.device_id=s.device_id
+                  UNION ALL
+                  SELECT user_id, last_seen_at_utc, device_type='MOBILE' AND platform='ANDROID', app_version
+                  FROM security.human_devices
+                ),
+                seen AS (
+                  SELECT uid, max(at) AS last_seen, max(at) FILTER (WHERE on_app) AS last_app_seen
+                  FROM signs GROUP BY uid
+                ),
                 last_app AS (
                   SELECT DISTINCT ON (uid) uid, app_version
-                  FROM attempts WHERE uid IS NOT NULL AND outcome='SUCCESS' AND {_APP_LOGIN}
-                  ORDER BY uid, attempted_at_utc DESC
+                  FROM signs WHERE on_app AND app_version IS NOT NULL
+                  ORDER BY uid, at DESC
                 ),
                 dl AS (
                   SELECT user_id AS uid, count(*) AS downloads, min(downloaded_at_utc) AS first_dl,
@@ -148,7 +210,9 @@ class LoginActivityService:
                        COALESCE(att.app_ok,0) AS app_ok, COALESCE(att.web_ok,0) AS web_ok,
                        att.first_ok, att.last_ok, att.last_at,
                        last_try.outcome AS last_outcome, last_try.reason AS last_reason,
-                       last_app.app_version,
+                       last_app.app_version, seen.last_seen, seen.last_app_seen,
+                       COALESCE(att.phone_web_ok,0) AS phone_web_ok,
+                       COALESCE(opens.times,0) AS opens, COALESCE(opens.app_times,0) AS app_opens,
                        COALESCE(dl.downloads,0) AS downloads, dl.first_dl, dl.last_dl,
                        last_dl.app_version AS downloaded_version,
                        dl_history.history_at, dl_history.history_version
@@ -156,6 +220,8 @@ class LoginActivityService:
                 LEFT JOIN att ON att.uid=u.user_id
                 LEFT JOIN last_try ON last_try.uid=u.user_id
                 LEFT JOIN last_app ON last_app.uid=u.user_id
+                LEFT JOIN seen ON seen.uid=u.user_id
+                LEFT JOIN opens ON opens.uid=u.user_id
                 LEFT JOIN dl ON dl.uid=u.user_id
                 LEFT JOIN last_dl ON last_dl.uid=u.user_id
                 LEFT JOIN dl_history ON dl_history.uid=u.user_id
@@ -219,6 +285,14 @@ def _person(row: Any) -> dict[str, Any]:
         "loginsFailed": int(row["failed"]),
         "appLogins": int(row["app_ok"]),
         "webLogins": int(row["web_ok"]),
+        # Of the web sign-ins, those from a phone's browser.
+        "phoneWebLogins": int(row["phone_web_ok"]),
+        # Reopened with "Keep me signed in", no password; counted from 23 Dec 2026.
+        "opens": int(row["opens"]),
+        "appOpens": int(row["app_opens"]),
+        # The last sign of them: a sign-in, a reopening or an open session renewed.
+        "lastSeenAt": _iso(row["last_seen"]),
+        "lastAppSeenAt": _iso(row["last_app_seen"]),
         "firstLoginAt": _iso(row["first_ok"]),
         "lastLoginAt": _iso(row["last_ok"]),
         "lastAttemptAt": _iso(row["last_at"]),
@@ -230,7 +304,7 @@ def _person(row: Any) -> dict[str, Any]:
         "lastDownloadAt": _iso(row["last_dl"]),
         # The version of their most recent download, and their last 20
         # downloads (newest first). ``appVersion`` above is what their app
-        # last reported when signing in -- what they are actually running.
+        # last reported (signing in or reopening) -- what they are running.
         "lastDownloadVersion": row["downloaded_version"],
         "downloadHistory": [
             {"at": _iso(at), "version": version}
