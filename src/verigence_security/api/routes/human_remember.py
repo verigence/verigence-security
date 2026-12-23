@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Cookie, Depends, Response
 
-from verigence_security.api.dependencies import bearer_token, repository, token_service
+from verigence_security.api.dependencies import bearer_token, repository, source_ip, token_service
 from verigence_security.api.schemas import (
     HumanLogoutRequest,
     HumanRememberRequest,
@@ -26,6 +26,7 @@ from verigence_security.repositories.security_repository import SecurityReposito
 from verigence_security.services.access_blocks import require_not_blocked
 from verigence_security.services.app_version_policy import require_project_app, require_supported_app
 from verigence_security.services.token_service import HumanTokenClaims, TokenService
+from verigence_security.services.usage_watch import record_address
 from verigence_security.services.v2_human_actor import HumanActorAuthenticationService
 
 logger = logging.getLogger(__name__)
@@ -211,11 +212,12 @@ def resume_human_session(
     settings: Settings = Depends(get_settings),
     repo: SecurityRepository = Depends(repository),
     tokens: TokenService = Depends(token_service),
+    ip: str = Depends(source_ip),
 ) -> dict[str, object]:
     """Exchange a rotating remembered-session credential for a normal short-lived access token."""
 
     try:
-        return _resume_human_session(body, response, remember_cookie, settings, repo, tokens)
+        return _resume_human_session(body, response, remember_cookie, settings, repo, tokens, ip)
     except SecurityError:
         raise
     except Exception as exc:
@@ -239,6 +241,7 @@ def _resume_human_session(
     settings: Settings,
     repo: SecurityRepository,
     tokens: TokenService,
+    ip: str,
 ) -> dict[str, object]:
     credential = _supplied_credential(body, remember_cookie)
     if not credential:
@@ -343,6 +346,7 @@ def _resume_human_session(
     else:
         mobile_credential = rotated
 
+    record_address(settings, user_id=user_id, source_ip=ip)
     return {
         "accessToken": access_token,
         "expiresAtUtc": access_expires_at,
